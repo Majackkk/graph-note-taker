@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>3D GraphRAG Ontology Viewer (卓越级沙盘)</title>
+  <style>
+    body { margin: 0; overflow: hidden; background-color: #0d1117; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    #3d-graph { width: 100vw; height: 100vh; }
+    #info-panel {
+      position: absolute; top: 20px; right: 20px; width: 320px;
+      padding: 24px; color: #fff; background: rgba(22, 27, 34, 0.75);
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5); display: none; transition: all 0.3s ease;
+    }
+    #info-panel h2 { margin-top: 0; font-size: 22px; font-weight: 600; color: #58a6ff; letter-spacing: 0.5px; }
+    #info-panel p { font-size: 15px; line-height: 1.6; color: #c9d1d9; font-weight: 300; }
+    .footer { position: absolute; bottom: 20px; left: 20px; color: rgba(255,255,255,0.4); font-size: 12px; pointer-events: none;}
+    
+    /* 玻璃拟态装饰 */
+    .glass-badge {
+      display: inline-block; padding: 4px 10px; border-radius: 20px;
+      background: rgba(88, 166, 255, 0.1); border: 1px solid rgba(88, 166, 255, 0.3);
+      font-size: 12px; color: #58a6ff; margin-bottom: 15px;
+    }
+  </style>
+  <script src="3d-force-graph.min.js"></script>
+</head>
+<body>
+  <div id="3d-graph"></div>
+  <div id="info-panel">
+    <div class="glass-badge" id="node-level">Level 1</div>
+    <h2 id="node-title">概念名称</h2>
+    <p id="node-desc">核心定义加载中...</p>
+  </div>
+  <div class="footer">🚀 Graph Note Taker | 鼠标拖拽旋转 · 滚轮缩放 · 双击展开本体</div>
+
+  <script>
+    // 引擎占位符：Python 渲染器会将大模型提取的 JSON 数据直接注入到此处
+    const ontologyData = /* INJECT_DATA_HERE */ {
+      "nodes": [
+        {"id": "root", "label": "智能体设计指南", "level": 1, "summary": "全书核心脉络与架构设计"},
+        {"id": "react", "label": "ReAct架构", "level": 2, "summary": "行动+思考。但就像金鱼，频繁陷入死循环。"},
+        {"id": "raise", "label": "RAISE架构", "level": 2, "summary": "引入人类记忆。虽能记事但角色容易产生割裂幻觉。"},
+        {"id": "reflexion", "label": "Reflexion", "level": 2, "summary": "外挂反思打分器。强制从失败中进化出新策略。"}
+      ],
+      "edges": [
+        {"source": "root", "target": "react", "type": "structural", "label": "包含论述"},
+        {"source": "root", "target": "raise", "type": "structural", "label": "包含论述"},
+        {"source": "root", "target": "reflexion", "type": "structural", "label": "包含论述"},
+        {"source": "react", "target": "raise", "type": "cross_link", "label": "克服死循环而演化为"},
+        {"source": "raise", "target": "reflexion", "type": "cross_link", "label": "克服幻觉引入反思进化为"}
+      ]
+    };
+
+    // 初始化 3D 力导向图图谱
+    const elem = document.getElementById('3d-graph');
+    const Graph = ForceGraph3D()(elem)
+        .graphData(ontologyData)
+        .nodeLabel('label')
+        .nodeAutoColorBy('level')
+        .nodeRelSize(6)
+        // 核心视觉区分：骨架边 vs 虫洞边
+        .linkWidth(link => link.type === 'cross_link' ? 2 : 1)
+        .linkColor(link => link.type === 'cross_link' ? 'rgba(255, 99, 132, 0.8)' : 'rgba(255, 255, 255, 0.2)')
+        .linkDirectionalParticles(link => link.type === 'cross_link' ? 4 : 0) // 虫洞线带有粒子流动特效
+        .linkDirectionalParticleSpeed(link => link.type === 'cross_link' ? 0.01 : 0)
+        .linkDirectionalArrowLength(3.5)
+        .linkDirectionalArrowRelPos(1)
+        .onNodeClick(node => {
+          // 极致交互：点击任意节点，右侧悬浮玻璃拟态卡片弹出核心脱水笔记
+          const panel = document.getElementById('info-panel');
+          document.getElementById('node-level').innerText = `层级 (Level) : ${node.level}`;
+          document.getElementById('node-title').innerText = node.label;
+          document.getElementById('node-desc').innerText = node.summary;
+          panel.style.display = 'block';
+          
+          // 镜头推入平移交互
+          const distance = 60;
+          const distRatio = 1 + distance/Math.hypot(node.x, node.y, node.z);
+          Graph.cameraPosition(
+            { x: node.x * distRatio, y: node.y * distRatio, z: node.z * distRatio }, 
+            node, // 锁定目标点
+            2000  // 动画毫秒数
+          );
+        })
+        .onBackgroundClick(() => {
+          document.getElementById('info-panel').style.display = 'none';
+        });
+        
+    // 增加引力弹簧使得排版更具结构性
+    Graph.d3Force('charge').strength(-200);
+  </script>
+</body>
+</html>

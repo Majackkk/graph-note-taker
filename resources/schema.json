@@ -1,0 +1,42 @@
+{
+  "name": "KnowledgeOntology",
+  "description": "严格贴合书本原生结构的知识本体网络，包含骨架节点与跨域虫洞连线。",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "nodes": {
+        "type": "array",
+        "description": "全书提取的核心概念节点池",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "description": "节点的唯一ID，如 `agent_react`" },
+            "label": { "type": "string", "description": "显示的名词，如 `ReAct框架`" },
+            "level": { "type": "integer", "description": "节点所处的原始目录层级。1=章首，2=小节，3=微观定义" },
+            "summary": { "type": "string", "description": "极度脱水提炼：保留最核心的定义和至关重要的案例依据，去除所有无关描述和冗长修饰，保持知识高密度" }
+          },
+          "required": ["id", "label", "level", "summary"]
+        }
+      },
+      "edges": {
+        "type": "array",
+        "description": "节点间的关系连线",
+        "items": {
+          "type": "object",
+          "properties": {
+            "source": { "type": "string", "description": "源节点ID" },
+            "target": { "type": "string", "description": "目标节点ID" },
+            "type": { 
+              "type": "string", 
+              "enum": ["structural", "cross_link"], 
+              "description": "`structural` 表示原生目录的从属闭环；`cross_link` 表示跨章节寻找的逻辑演进、对比或底层依赖虫洞。" 
+            },
+            "label": { "type": "string", "description": "连线上的动词描述，如 `包含`, `由于...缺陷而演进出`, `对立于`" }
+          },
+          "required": ["source", "target", "type", "label"]
+        }
+      }
+    },
+    "required": ["nodes", "edges"]
+  }
+}

@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>2D 交互全息脑图 (Graph Note Taker)</title>
+    <!-- 强推离线优先策略，本地调用 -->
+    <script src="./libs/d3.v7.min.js"></script>
+    <!-- 大模型提取的纯净数据在这里挂载 -->
+    <script src="./ontology_data.js"></script>
+    <style>
+        /* 1. 浅色背景与极致护眼排版 */
+        body { margin: 0; padding: 0; background-color: #f6f8fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; color: #24292f; }
+        svg { width: 100vw; height: 100vh; display: block; }
+        
+        /* 节点样式 */
+        .node circle { fill: #2da44e; stroke: #1f883d; stroke-width: 2px; transition: all 0.3s ease; cursor: pointer; }
+        .node text { font-size: 15px; fill: #24292f; pointer-events: none; font-weight: 600; text-shadow: 0 1px 2px rgba(255,255,255,0.8); }
+        .node:hover circle { fill: #1f883d; filter: drop-shadow(0 0 6px rgba(31,136,61,0.4)); }
+        
+        /* 骨架连线与虫洞特效连线 */
+        .link.structural { fill: none; stroke: #d0d7de; stroke-width: 2.5px; }
+        .link.cross_link { fill: none; stroke: #cf222e; stroke-width: 1.5px; stroke-dasharray: 4,4; animation: march 1s linear infinite; }
+        @keyframes march { from { stroke-dashoffset: 8; } to { stroke-dashoffset: 0; } }
+
+        /* 2. 极致超宽屏显面框 (580px) */
+        .detail-card {
+            background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(12px);
+            border: 1px solid #d0d7de; border-radius: 8px;
+            padding: 14px 18px; 
+            font-size: 13.5px; 
+            line-height: 1.6; 
+            color: #24292f;
+            width: 580px; box-sizing: border-box; box-shadow: 0 8px 24px rgba(140,149,159,0.15);
+        }
+        .detail-card strong { color: #0969da; }
+        
+        /* UI 组件 */
+        .glass-panel { position: absolute; bottom: 20px; left: 20px; font-size: 13px; color: #57606a; pointer-events: none; }
+        
+        /* 3. 顶部极简操控面板 */
+        .top-toolbar { position: absolute; top: 20px; left: 20px; display: flex; gap: 10px; align-items: center; }
+        .btn {
+            background: #ffffff; border: 1px solid #d0d7de; color: #24292f;
+            border-radius: 6px; padding: 6px 14px; font-size: 13px; font-weight: 600;
+            cursor: pointer; box-shadow: 0 1px 0 rgba(27,31,36,0.04);
+            transition: all 0.2s; outline: none;
+        }
+        .btn:hover { background: #f3f4f6; border-color: #1f883d; color: #1f883d; }
+
+        /* 4. 原文阅读抽屉 (Side Drawer) - Apple/Obsidian 极简玻璃态 */
+        .drawer {
+            position: fixed; top: 0; right: -500px; width: 450px; height: 100vh;
+            background: rgba(255, 255, 255, 0.85); backdrop-filter: blur(24px);
+            border-left: 1px solid rgba(208, 215, 222, 0.6);
+            box-shadow: -10px 0 30px rgba(0,0,0,0.05);
+            transition: right 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+            z-index: 1000; display: flex; flex-direction: column;
+        }
+        .drawer.open { right: 0; }
+        .drawer-header {
+            padding: 20px 24px; border-bottom: 1px solid rgba(208, 215, 222, 0.6);
+            display: flex; justify-content: space-between; align-items: flex-start;
+        }
+        .drawer-title { font-size: 18px; font-weight: 700; color: #24292f; margin: 0; line-height: 1.4; }
+        .drawer-close { background: none; border: none; font-size: 24px; color: #57606a; cursor: pointer; padding: 0; line-height: 1; margin-left:15px; }
+        .drawer-close:hover { color: #cf222e; }
+        .drawer-content {
+            padding: 24px; overflow-y: auto; flex-grow: 1;
+            font-size: 14.5px; line-height: 1.8; color: #424a53; font-family: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+        }
+        .drawer-content p { margin-top: 0; margin-bottom: 1em; }
+        .drawer-empty-state { color: #8b949e; font-style: italic; text-align: center; margin-top: 50px; }
+    </style>
+</head>
+<body>
+    <div class="top-toolbar">
+        <button class="btn" id="btn-toggle-all">一键展开全部全息节点</button>
+    </div>
+    
+    <div class="glass-panel">
+        ✨ Graph Note Taker | 鼠标滚轮缩放 / 拖拽平移画布 / 【点击节点】阅读纯净原文
+    </div>
+
+    <!-- 侧边原文阅读器 -->
+    <div class="drawer" id="side-drawer">
+        <div class="drawer-header">
+            <h2 class="drawer-title" id="drawer-title">节点原文</h2>
+            <button class="drawer-close" id="drawer-close">&times;</button>
+        </div>
+        <div class="drawer-content" id="drawer-content"></div>
+    </div>
+
+    <script>
+        // 核心渲染引擎入口
+        const data = window.ontologyData || { nodes: [], edges: [] };
+        
+        // 1. 数据拼装
+        const structuralEdges = data.edges.filter(e => e.type === 'structural');
+        const crossEdges = data.edges.filter(e => e.type === 'cross_link' || e.type !== 'structural');
+        
+        const rootNodeId = data.nodes.find(n => !structuralEdges.some(e => e.target === n.id))?.id || data.nodes[0]?.id;
+        const nodeMap = new Map(data.nodes.map(n => [n.id, { ...n, children: [], _isDetail: false }]));
+        
+        structuralEdges.forEach(e => {
+            if (nodeMap.has(e.source) && nodeMap.has(e.target)) {
+                nodeMap.get(e.source).children.push(nodeMap.get(e.target));
+            }
+        });
+        
+        const rootData = nodeMap.get(rootNodeId);
+        if (!rootData) {
+            document.body.innerHTML += "<div style='color:red;padding:20px;'>加载数据失败或未找到有效根节点。</div>";
+            throw new Error("No root node found");
+        }
+
+        // ------------- 布局微距紧缩 ----------------
+        const currentDx = 68; // 极简排版垂直间距
+        // ------------------------------------------------
+
+        // 2. 初始化 D3 画布与缩放控制
+        const width = window.innerWidth;
+        const height = window.innerHeight;
+        const svg = d3.select("body").append("svg")
+            .call(d3.zoom().scaleExtent([0.1, 3]).on("zoom", (event) => g.attr("transform", event.transform)))
+            .on("dblclick.zoom", null);
+            
+        const g = svg.append("g").attr("transform", `translate(${width/8},${height/2})`);
+        
+        const treeLayout = d3.tree().nodeSize([currentDx, 250]);
+        let root = d3.hierarchy(rootData);
+        root.x0 = 0; root.y0 = 0;
+
+        let i = 0;
+
+        function update(source) {
+            const treeData = treeLayout(root);
+            const nodes = treeData.descendants();
+            const links = treeData.links();
+
+            // ================= 连线区 =================
+            const linkSelection = g.selectAll('path.structural').data(links, d => d.target.data.id || d.target.id);
+            const linkEnter = linkSelection.enter().insert('path', "g")
+                .attr("class", "link structural")
+                .attr('d', d => {
+                    const o = {x: source.x0, y: source.y0};
+                    return diagonal(o, o);
+                });
+
+            const linkUpdate = linkEnter.merge(linkSelection);
+            linkUpdate.transition().duration(400)
+                .attr('d', d => diagonal(d.source, d.target));
+
+            linkSelection.exit().transition().duration(400)
+                .attr('d', d => {
+                    const o = {x: source.x, y: source.y};
+                    return diagonal(o, o);
+                }).remove();
+
+            // ================= 节点区 =================
+            const nodeSelection = g.selectAll('g.node').data(nodes, d => d.data.id || (d.id = ++i));
+            
+            const nodeEnter = nodeSelection.enter().append('g')
+                .attr('class', 'node')
+                .attr('transform', d => `translate(${source.y0},${source.x0})`)
+                .on('click', clickFn);
+
+            // 主节点圆圈
+            nodeEnter.append('circle')
+                .attr('r', 1e-6)
+                .style("fill", d => d._children ? "#0969da" : (d.data._isDetail ? "transparent" : "#2da44e"));
+
+            // 标题文字
+            nodeEnter.filter(d => !d.data._isDetail).append('text')
+                .attr("dy", ".35em")
+                .attr("x", d => d.children || d._children ? -15 : 15)
+                .attr("text-anchor", d => d.children || d._children ? "end" : "start")
+                .text(d => d.data.label);
+
+            // 超宽全息长文外挂
+            nodeEnter.filter(d => d.data._isDetail).append('foreignObject')
+                .attr("width", 580).attr("height", 280) 
+                .attr("x", 15).attr("y", -30)
+                .html(d => `<div class="detail-card">${d.data.summary.replace(/\n|<br>/g, '<br/>')}</div>`);
+
+            const nodeUpdate = nodeEnter.merge(nodeSelection);
+            nodeUpdate.transition().duration(400)
+                .attr('transform', d => `translate(${d.y},${d.x})`);
+
+            nodeUpdate.select('circle')
+                .attr('r', d => d.data._isDetail ? 0 : 7)
+                .style("stroke-width", d => d.data._isDetail ? 0 : 2);
+
+            nodeSelection.exit().transition().duration(400)
+                .attr('transform', d => `translate(${source.y},${source.x})`)
+                .remove();
+                
+            nodes.forEach(d => { d.x0 = d.x; d.y0 = d.y; });
+            drawCrossLinks(nodes);
+        }
+
+        // 3. 动态引线交互与【侧滑原文抽屉】联动
+        function clickFn(event, d) {
+            if (d.data._isDetail) return;
+            
+            const hasDetailChild = d.children && d.children.some(c => c.data._isDetail);
+            if (hasDetailChild) {
+                // 折叠
+                d.children = d.children.filter(c => !c.data._isDetail);
+                if(d.children.length === 0) d.children = null;
+            } else {
+                // 展开内容
+                if (d.data.summary && d.data.summary.trim() !== "") {
+                    const detailNodeData = { id: d.data.id + "_detail", _isDetail: true, summary: d.data.summary, label: "" };
+                    const newNode = d3.hierarchy(detailNodeData);
+                    newNode.depth = d.depth + 1;
+                    newNode.parent = d;
+                    
+                    if (!d.children) d.children = [];
+                    d.children.unshift(newNode);
+                }
+            }
+            update(d);
+            refreshDrawer();
+        }
+
+        // 全局核心：负责随时同步当前所有的展开节点，并严格按照 data.nodes (物理流提取顺序) 渲染侧面原文阅读器
+        function refreshDrawer() {
+            const drawer = document.getElementById("side-drawer");
+            const drawerTitle = document.getElementById("drawer-title");
+            const drawerContent = document.getElementById("drawer-content");
+            
+            const expandedIds = new Set();
+            root.each(d => {
+                if (d.data._isDetail) return;
+                const hasDetailChild = d.children && d.children.some(c => c.data._isDetail);
+                if (hasDetailChild) expandedIds.add(d.data.id);
+            });
+
+            let html = "";
+            let expandedCount = 0;
+            
+            data.nodes.forEach(n => {
+                if (expandedIds.has(n.id)) {
+                    if (n.original_text && n.original_text.trim() !== "") {
+                        html += `<div style="margin-bottom: 30px;">
+                                    <h3 style="color:#0969da; margin-bottom: 12px; font-size: 16px; border-bottom: 1px solid #d0d7de; padding-bottom: 6px;">${n.label}</h3>
+                                    <div style="font-size: 14.5px; line-height: 1.8; color: #424a53;">
+                                        <p>${n.original_text.replace(/\n|<br>/g, '</p><p>')}</p>
+                                    </div>
+                                 </div>`;
+                        expandedCount++;
+                    }
+                }
+            });
+            
+            if (expandedCount > 0) {
+                drawerTitle.innerText = `沉浸式阅读 (${expandedCount} 个段落)`;
+                drawerContent.innerHTML = html;
+                drawer.classList.add("open");
+            } else {
+                drawer.classList.remove("open");
+            }
+        }
+
+        // 关闭抽屉
+        document.getElementById('drawer-close').addEventListener('click', () => {
+            document.getElementById("side-drawer").classList.remove("open");
+        });
+
+        function diagonal(s, t) {
+            return `M ${s.y} ${s.x} C ${(s.y + t.y) / 2} ${s.x}, ${(s.y + t.y) / 2} ${t.x}, ${t.y} ${t.x}`;
+        }
+        
+        // 4. GraphRAG 极光虫洞连线
+        function drawCrossLinks(nodePosArray) {
+            g.selectAll('path.cross_link').remove();
+            const posMap = new Map(nodePosArray.map(n => [n.data.id, n]));
+            
+            crossEdges.forEach(edge => {
+                const s = posMap.get(edge.source);
+                const t = posMap.get(edge.target);
+                if(s && t) { 
+                    g.insert('path', ".node")
+                     .attr('class', 'link cross_link')
+                     .attr('d', `M ${s.y} ${s.x} Q ${(s.y+t.y)/2} ${(s.x+t.x)/2 - 150} ${t.y} ${t.x}`);
+                }
+            });
+        }
+
+        update(root);
+
+        // 5. 一键极其解压的高速防折叠开关
+        let allExpanded = false;
+        document.getElementById('btn-toggle-all').addEventListener('click', function() {
+            allExpanded = !allExpanded;
+            this.innerText = allExpanded ? "一键收起全部全息节点" : "一键展开全部全息节点";
+            
+            root.each(d => {
+                if(d.data._isDetail) return;
+                
+                if(allExpanded) {
+                    const hasDetailChild = d.children && d.children.some(c => c.data._isDetail);
+                    if(!hasDetailChild && d.data.summary && d.data.summary.trim() !== "") {
+                        const detailNodeData = { id: d.data.id + "_detail", _isDetail: true, summary: d.data.summary, label: "" };
+                        const newNode = d3.hierarchy(detailNodeData);
+                        newNode.depth = d.depth + 1;
+                        newNode.parent = d;
+                        if (!d.children) d.children = [];
+                        d.children.unshift(newNode);
+                    }
+                } else {
+                    if (d.children) {
+                        d.children = d.children.filter(c => !c.data._isDetail);
+                        if(d.children.length === 0) d.children = null;
+                    }
+                }
+            });
+            update(root);
+            refreshDrawer();
+        });
+    </script>
+</body>
+</html>

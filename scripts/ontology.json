@@ -1,0 +1,90 @@
+{
+  "nodes": [
+    {
+      "id": "agent_arch",
+      "label": "单智能体架构",
+      "level": 1,
+      "summary": "根据智能体推理和工具调用划分的核心控制流架构。"
+    },
+    {
+      "id": "react",
+      "label": "1. ReAct",
+      "level": 2,
+      "summary": "行动、思考并观察。记录AI过程，但容易陷死循环。"
+    },
+    {
+      "id": "raise",
+      "label": "2. RAISE",
+      "level": 2,
+      "summary": "增加长短期人类记忆。但角色认知易出幻觉。"
+    },
+    {
+      "id": "reflexion",
+      "label": "3. Reflexion",
+      "level": 2,
+      "summary": "内设评估器。保存重要信息，突破思维定式。"
+    },
+    {
+      "id": "autogui_p",
+      "label": "4. AutoGPT+P",
+      "level": 2,
+      "summary": "视觉打底找最佳方案，与专门计划系统合作。"
+    },
+    {
+      "id": "lats",
+      "label": "5. LATS",
+      "level": 2,
+      "summary": "语言启发状态评估，树状遍历选取最佳节点行动。"
+    }
+  ],
+  "edges": [
+    {
+      "source": "agent_arch",
+      "target": "react",
+      "type": "structural",
+      "label": "包含论述"
+    },
+    {
+      "source": "agent_arch",
+      "target": "raise",
+      "type": "structural",
+      "label": "包含论述"
+    },
+    {
+      "source": "agent_arch",
+      "target": "reflexion",
+      "type": "structural",
+      "label": "包含论述"
+    },
+    {
+      "source": "agent_arch",
+      "target": "autogui_p",
+      "type": "structural",
+      "label": "包含论述"
+    },
+    {
+      "source": "agent_arch",
+      "target": "lats",
+      "type": "structural",
+      "label": "包含论述"
+    },
+    {
+      "source": "react",
+      "target": "raise",
+      "type": "cross_link",
+      "label": "在其基础上增加记忆机制演化而来"
+    },
+    {
+      "source": "react",
+      "target": "reflexion",
+      "type": "cross_link",
+      "label": "克服其容易陷入死循环的弱点"
+    },
+    {
+      "source": "raise",
+      "target": "reflexion",
+      "type": "cross_link",
+      "label": "克服由于过度记忆带来的认知与角色幻觉"
+    }
+  ]
+}
